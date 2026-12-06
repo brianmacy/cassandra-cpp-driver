@@ -915,7 +915,21 @@ void Cluster::on_down(const Address& address) {
   // `notify_host_down()` to trigger the DOWN status.
 }
 
-void Cluster::on_add(const Host::Ptr& host) { notify_host_add(host); }
+void Cluster::on_add(const Host::Ptr& host) {
+  // Senzing fork: a NEW_NODE/MOVED_NODE event for a host we already know, in the same rack and data center, is a
+  // re-announcement, not a new node. YugabyteDB re-announces its existing tservers this way (measured: every client of
+  // an RF=3 cluster got 24 NEW_NODE + 8 MOVED_NODE events for its three known hosts at once, on a 5-minute grid).
+  // Upstream removed and re-added the host, and the remove closed its connection pool, failing every request in flight on
+  // it. Keep the host and its connections; refresh the YugabyteDB partition map instead (a no-op unless routing is on).
+  // A known address in a different rack or data center is still removed and re-added. Test: YbTopologyEventUnitTest.
+  LockedHostMap::const_iterator it = hosts_.find(host->address());
+  if (it != hosts_.end() && it->second->rack() == host->rack() && it->second->dc() == host->dc()) {
+    LOG_DEBUG("Host %s re-announced; keeping its connections", host->address_string().c_str());
+    schedule_yb_partitions_refresh(0);
+    return;
+  }
+  notify_host_add(host);
+}
 
 void Cluster::on_remove(const Address& address) { notify_host_remove(address); }
 

@@ -226,8 +226,10 @@ public:
     Future::Ptr& event_future() { return event_future_; }
 
     virtual void on_reconnect(Cluster* cluster) {
-      // Trigger an ADD event right after cluster connection.
-      simple_cluster_.event(mockssandra::TopologyChangeEvent::new_node(Address("127.0.0.2", 9042)));
+      // Trigger a REMOVE event right after cluster connection. (Senzing fork: was NEW_NODE for 127.0.0.2, a peer the
+      // cluster already knows; a re-announced known host no longer produces events, see YbTopologyEventUnitTest. The
+      // test is about deferred event delivery, which a REMOVE exercises the same way.)
+      simple_cluster_.event(mockssandra::TopologyChangeEvent::removed_node(Address("127.0.0.2", 9042)));
     }
 
     virtual void on_host_up(const Host::Ptr& host) { event_future_->set(); }
@@ -942,10 +944,10 @@ TEST_F(ClusterUnitTest, DisableEventsOnStartup) {
   // disabled.
   ASSERT_FALSE(listener->event_future()->wait_for(500 * 1000)); // 0.5 ms
 
-  // Start events so that the ADD event propagates.
+  // Start events so that the deferred event propagates.
   connect_future->cluster()->start_events();
 
-  // Expect at least the ADD event.
+  // Expect at least the deferred event.
   EXPECT_TRUE(listener->event_future()->wait_for(WAIT_FOR_TIME));
 
   connect_future->cluster()->close();

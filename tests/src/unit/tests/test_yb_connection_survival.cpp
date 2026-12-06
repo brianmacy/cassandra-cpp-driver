@@ -94,3 +94,55 @@ TEST_F(YbServerErrorUnitTest, ServerErrorDoesNotFailOtherRequestsOnTheConnection
   ASSERT_TRUE(after->wait_for(WAIT_FOR_TIME));
   EXPECT_FALSE(after->error());
 }
+
+// Senzing fork: a NEW_NODE or MOVED_NODE topology event for a host the driver ALREADY KNOWS must not remove and re-add it.
+//
+// YugabyteDB re-announces its existing tservers with these events (measured: every client of an RF=3 cluster received
+// 24 "New node ... added" + 8 "Node ... moved" events for its three known hosts in the same millisecond, on a 5-minute
+// grid). Upstream handled each as HOST_REMOVE then HOST_ADD; the remove closes the host's connection pool, failing every
+// request in flight on it ("Request timed out" for a non-idempotent one) and, with all three hosts at once, "No hosts
+// available" (G2 YCQL store port, RF=3 standby smokes r1-r6, 2026-12-06).
+class YbTopologyEventUnitTest : public YbServerErrorUnitTest {
+public:
+  void expect_in_flight_requests_survive(const mockssandra::Event::Ptr& event) {
+    mockssandra::SimpleRequestHandlerBuilder builder;
+    builder.on(mockssandra::OPCODE_QUERY)
+        .system_local()
+        .system_peers()
+        .is_query(kSlowQuery)
+        .then(mockssandra::Action::Builder().wait(1000).empty_rows_result(1))
+        .empty_rows_result(1);
+    mockssandra::SimpleCluster cluster(builder.build(), 3); // the event names a PEER, as YugabyteDB's do
+    ASSERT_EQ(cluster.start_all(), 0);
+
+    connect();
+
+    add_logging_critera("that we already have");
+
+    // Six in flight: the round-robin plan puts two on each host, including the peer the event names.
+    Vector<ResponseFuture::Ptr> slow;
+    for (int i = 0; i < 6; ++i) {
+      slow.push_back(session.execute(Request::ConstPtr(new QueryRequest(kSlowQuery, 0))));
+    }
+    test::Utils::msleep(100); // the requests are on the wire before the event
+    cluster.event(event);
+
+    for (size_t i = 0; i < slow.size(); ++i) {
+      ASSERT_TRUE(slow[i]->wait_for(WAIT_FOR_TIME));
+      EXPECT_FALSE(slow[i]->error()) << i << ": " << cass_error_desc(slow[i]->error()->code) << ": "
+                                     << slow[i]->error()->message; // CONTROL: upstream fails those on the peer
+    }
+
+    EXPECT_EQ(0, logging_criteria_count());
+  }
+};
+
+TEST_F(YbTopologyEventUnitTest, NewNodeEventForAKnownPeerKeepsItsConnections) {
+  expect_in_flight_requests_survive(
+      mockssandra::TopologyChangeEvent::new_node(Address("127.0.0.2", 9042)));
+}
+
+TEST_F(YbTopologyEventUnitTest, MovedNodeEventForAKnownPeerKeepsItsConnections) {
+  expect_in_flight_requests_survive(
+      mockssandra::TopologyChangeEvent::moved_node(Address("127.0.0.2", 9042)));
+}

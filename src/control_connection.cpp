@@ -431,7 +431,7 @@ void ControlConnection::handle_refresh_node(RefreshNodeCallback* callback) {
         listener_->on_add(host);
         break;
       case MOVED_NODE:
-        listener_->on_remove(host->address());
+        // Senzing fork: no remove first; on_add keeps a known host's connections (see Cluster::on_add).
         listener_->on_add(host);
         break;
     }
