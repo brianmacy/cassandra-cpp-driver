@@ -114,6 +114,12 @@ QueryPlan* YbPartitionAwarePolicy::new_query_plan(const String& keyspace,
   QueryPlan* child_plan = child_policy_->new_query_plan(keyspace, request_handler, token_map);
   if (request_handler == NULL || token_map == NULL) return child_plan;
 
+  // Senzing fork: a CL ONE / LOCAL_ONE request is a follower read. Routed to the leader first, the leader's own replica
+  // would answer it and no follower ever would; the child plan spreads it over the replicas instead. Every other
+  // consistency (unset = the cluster default) is routed. Test: FollowerConsistencyKeepsTheChildPlan.
+  const CassConsistency consistency = request_handler->request()->consistency();
+  if (consistency == CASS_CONSISTENCY_ONE || consistency == CASS_CONSISTENCY_LOCAL_ONE) return child_plan;
+
   const YbPartitionMap* partitions = token_map->yb_partitions().get();
   if (partitions == NULL) return child_plan;
 

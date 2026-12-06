@@ -9,6 +9,7 @@ See SENZING_FORK.md.
 * CASS_YB_PARTITION_AWARE_ROUTING feature macro (4302a62d)
 * SERVER_ERROR fails only its own request; the connection is no longer defuncted (YugabyteDB transaction conflicts)
 * A re-announced known host (NEW_NODE/MOVED_NODE, same rack and DC) keeps its connections (YugabyteDB topology events)
+* Partition-aware routing skips CL ONE / LOCAL_ONE statements (follower reads keep the replica-spreading child plan)
 
 2.17.1
 ===========

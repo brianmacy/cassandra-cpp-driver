@@ -603,3 +603,34 @@ TEST(YbPartitionAwareConfigUnitTest, DefaultOffAndKnobs) {
   on.build_load_balancing_policy();
   EXPECT_TRUE(dynamic_cast<YbPartitionAwarePolicy*>(on.load_balancing_policy().get()) != NULL);
 }
+
+// Senzing fork: a CL ONE / LOCAL_ONE request is a FOLLOWER read. Sending it to the tablet leader first would make the
+// leader's own replica answer it, so no follower would ever serve a read; it keeps the child plan (the token-aware
+// policy spreads it over the replicas). Every other consistency (unset = the cluster default, QUORUM, ...) is routed to
+// the leader, so a client can route writes AND read from followers on one cluster (G2's YCQL standby topology had to
+// turn routing off entirely, paying a proxy hop on every write: 191 rec/s, 2026-12-06).
+TEST_F(YbPartitionAwarePolicyUnitTest, FollowerConsistencyKeepsTheChildPlan) {
+  YbPartitionAwarePolicy policy(new RoundRobinPolicy());
+  RoundRobinPolicy reference;
+  policy.init(a, hosts, NULL, "");
+  reference.init(a, hosts, NULL, "");
+
+  const CassConsistency follower[] = { CASS_CONSISTENCY_ONE, CASS_CONSISTENCY_LOCAL_ONE };
+  for (size_t i = 0; i < sizeof(follower) / sizeof(follower[0]); ++i) {
+    SharedRefPtr<ExecuteRequest> read(
+        bind_int_blob(fixture.prepared, 7, hex("a94a8fe5ccb19ba61c4c0873d391e987982fbbd3")));
+    read->set_consistency(follower[i]);
+    EXPECT_EQ(child_plan(reference), plan_for(policy, read, token_map.get())) << follower[i];
+  }
+
+  // CONTROL: the same statement at QUORUM (and with no consistency set) still goes to its leader first.
+  const CassConsistency leader[] = { CASS_CONSISTENCY_QUORUM, CASS_CONSISTENCY_UNKNOWN };
+  for (size_t i = 0; i < sizeof(leader) / sizeof(leader[0]); ++i) {
+    SharedRefPtr<ExecuteRequest> write(
+        bind_int_blob(fixture.prepared, 7, hex("a94a8fe5ccb19ba61c4c0873d391e987982fbbd3")));
+    write->set_consistency(leader[i]);
+    Vector<Address> plan = plan_for(policy, write, token_map.get());
+    ASSERT_EQ(3u, plan.size());
+    EXPECT_EQ(b->address(), plan[0]) << leader[i];
+  }
+}
