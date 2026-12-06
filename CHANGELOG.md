@@ -7,6 +7,7 @@ See SENZING_FORK.md.
 * Guard Async::handle_ against the send/close teardown race (5013b507)
 * YugabyteDB Jenkins hash (cda6d8b7) and partition-aware routing, default OFF (163a0740)
 * CASS_YB_PARTITION_AWARE_ROUTING feature macro (4302a62d)
+* SERVER_ERROR fails only its own request; the connection is no longer defuncted (YugabyteDB transaction conflicts)
 
 2.17.1
 ===========

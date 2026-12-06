@@ -13,6 +13,7 @@ archive** (sha256-verified); see `dev/scripts/setup_ycql_client.sh` in G2. CI an
 | `cda6d8b7` | **YugabyteDB Jenkins hash**, verbatim port of YugabyteDB's own `jenkins_hash` (license header kept) | needed to compute a row's YB partition hash client-side |
 | `163a0740` | **YugabyteDB partition-aware routing, default OFF** (see below) | send each statement straight to its tablet leader instead of a proxy hop |
 | `4302a62d` | `#define CASS_YB_PARTITION_AWARE_ROUTING 1` in `cassandra.h` | lets callers compile against stock DataStax too |
+| (this commit) | **SERVER_ERROR no longer defuncts the connection** (`request_handler.cpp`); test `YbServerErrorUnitTest` | YugabyteDB answers an ordinary transaction conflict with SERVER_ERROR on a healthy connection; defuncting failed every other in-flight request on it ("Request timed out") and, under contention, every connection ("No hosts available"). Measured on G2's RF=3 standby smokes, 2026-12-06 |
 
 ## Partition-aware routing (`163a0740`)
 

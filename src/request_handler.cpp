@@ -613,9 +613,13 @@ void RequestExecution::on_error_response(Connection* connection, ResponseMessage
       break;
 
     case CQL_ERROR_SERVER_ERROR:
-      LOG_WARN("Received server error '%s' from host %s. Defuncting the connection...",
-               error->message().to_string().c_str(), connection->address_string().c_str());
-      connection->defunct();
+      // Senzing fork: the error is this request's, NOT the connection's. YugabyteDB answers an ordinary transaction
+      // conflict ("Heartbeat: Transaction ... expired or aborted by a conflict") with SERVER_ERROR on a healthy
+      // connection; upstream defuncted it, failing every other request in flight on it ("Request timed out") and,
+      // under contention, every connection to every host ("No hosts available"). A broken connection is still caught
+      // by the read/write/heartbeat paths. Test: YbServerErrorUnitTest.
+      LOG_DEBUG("Received server error '%s' from host %s", error->message().to_string().c_str(),
+                connection->address_string().c_str());
       if (retry_policy() && request()->is_idempotent()) {
         decision = retry_policy()->on_request_error(request(), consistency(), error, num_retries_);
       }
