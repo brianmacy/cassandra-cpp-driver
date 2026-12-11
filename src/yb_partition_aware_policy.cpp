@@ -88,8 +88,19 @@ bool YbPartitionAwarePolicy::yb_hash_code(const Request* request, uint16_t* code
                                           const String** ks_table) {
   if (request == NULL) return false;
   switch (request->opcode()) {
-    case CQL_OPCODE_EXECUTE:
-      return execute_hash_code(static_cast<const ExecuteRequest*>(request), code, ks_table);
+    case CQL_OPCODE_QUERY:
+    case CQL_OPCODE_EXECUTE: {
+      // Senzing fork: an explicit routing hint (cass_statement_set_yb_routing_key) wins; it is how
+      // a `pk IN (...)` statement whose keys share one leader reaches that leader.
+      const Statement* statement = static_cast<const Statement*>(request);
+      if (!statement->yb_route_table().empty()) {
+        *code = yb_partition_hash(statement->yb_route_key().data(), statement->yb_route_key().size());
+        *ks_table = &statement->yb_route_table();
+        return true;
+      }
+      return request->opcode() == CQL_OPCODE_EXECUTE &&
+             execute_hash_code(static_cast<const ExecuteRequest*>(request), code, ks_table);
+    }
     case CQL_OPCODE_BATCH: {
       const BatchRequest::StatementVec& statements =
           static_cast<const BatchRequest*>(request)->statements();

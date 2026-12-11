@@ -16,6 +16,9 @@
 
 #include "session.hpp"
 
+#include <algorithm>
+#include <string.h>
+
 #include "batch_request.hpp"
 #include "cluster_config.hpp"
 #include "constants.hpp"
@@ -97,6 +100,22 @@ CassFuture* cass_session_execute_batch(CassSession* session, const CassBatch* ba
   Future::Ptr future(session->execute(Request::ConstPtr(batch->from())));
   future->inc_ref();
   return CassFuture::to(future.get());
+}
+
+CassError cass_session_yb_leader(const CassSession* session, const char* ks_table,
+                                 const cass_byte_t* key, size_t key_length, char* output) {
+  if (session == NULL || ks_table == NULL || output == NULL || (key == NULL && key_length > 0)) {
+    return CASS_ERROR_LIB_BAD_PARAMS;
+  }
+  Address leader;
+  if (!session->yb_leader(ks_table, reinterpret_cast<const char*>(key), key_length, &leader)) {
+    return CASS_ERROR_LIB_NO_HOSTS_AVAILABLE;
+  }
+  const String text = leader.to_string();
+  const size_t n = std::min(text.size(), static_cast<size_t>(CASS_INET_STRING_LENGTH - 1));
+  memcpy(output, text.data(), n);
+  output[n] = '\0';
+  return CASS_OK;
 }
 
 const CassSchemaMeta* cass_session_get_schema_meta(const CassSession* session) {
@@ -369,6 +388,10 @@ void Session::on_connect(const Host::Ptr& connected_host, ProtocolVersion protoc
   }
 
   join();
+  {
+    ScopedMutex l(&mutex_);
+    yb_partitions_ = token_map ? token_map->yb_partitions() : YbPartitionMap::ConstPtr();
+  }
   event_loop_group_.reset(new RoundRobinEventLoopGroup(config().thread_count_io()));
   rc = event_loop_group_->init("Request Processor");
   if (rc != 0) {
@@ -458,11 +481,26 @@ void Session::on_host_removed(const Host::Ptr& host) {
 
 void Session::on_token_map_updated(const TokenMap::Ptr& token_map) {
   ScopedMutex l(&mutex_);
+  yb_partitions_ = token_map ? token_map->yb_partitions() : YbPartitionMap::ConstPtr();
   for (RequestProcessor::Vec::const_iterator it = request_processors_.begin(),
                                              end = request_processors_.end();
        it != end; ++it) {
     (*it)->notify_token_map_updated(token_map);
   }
+}
+
+bool Session::yb_leader(const String& ks_table, const char* key, size_t key_length,
+                        Address* leader) const {
+  YbPartitionMap::ConstPtr partitions;
+  {
+    ScopedMutex l(&mutex_);
+    partitions = yb_partitions_;
+  }
+  if (!partitions) return false;
+  const Host::Ptr* host = partitions->leader_for(ks_table, yb_partition_hash(key, key_length));
+  if (host == NULL || !*host) return false;
+  *leader = (*host)->address();
+  return true;
 }
 
 void Session::on_host_maybe_up(const Host::Ptr& host) {

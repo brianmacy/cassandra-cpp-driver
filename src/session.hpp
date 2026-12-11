@@ -97,13 +97,18 @@ private:
 
   using RequestProcessorListener::on_connect; // Intentional overload
 
+public:
+  // Senzing fork: the leader of a YB hash key in the latest published partition map, or false.
+  bool yb_leader(const String& ks_table, const char* key, size_t key_length, Address* leader) const;
+
 private:
   friend class SessionInitializer;
 
 private:
   ScopedPtr<RoundRobinEventLoopGroup> event_loop_group_;
-  uv_mutex_t mutex_;
+  mutable uv_mutex_t mutex_; // mutable: yb_leader() snapshots yb_partitions_ under it
   RequestProcessor::Vec request_processors_;
+  YbPartitionMap::ConstPtr yb_partitions_; // guarded by mutex_; an immutable snapshot
   size_t request_processor_count_;
   bool is_closing_;
 };

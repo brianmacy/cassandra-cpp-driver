@@ -75,6 +75,14 @@ public:
 
   void add_key_index(size_t index) { key_indices_.push_back(index); }
 
+  // Senzing fork: a YB routing hint for a statement whose partition key is not equality-bound.
+  void set_yb_routing_key(const String& ks_table, const String& key) {
+    yb_route_table_ = ks_table;
+    yb_route_key_ = key;
+  }
+  const String& yb_route_table() const { return yb_route_table_; }
+  const String& yb_route_key() const { return yb_route_key_; }
+
   virtual bool get_routing_key(String* routing_key) const {
     return calculate_routing_key(key_indices_, routing_key);
   }
@@ -98,6 +106,8 @@ private:
   int32_t page_size_;
   String paging_state_;
   Vector<size_t> key_indices_;
+  String yb_route_table_;
+  String yb_route_key_;
 
 private:
   DISALLOW_COPY_AND_ASSIGN(Statement);

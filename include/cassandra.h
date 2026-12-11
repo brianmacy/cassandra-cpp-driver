@@ -2243,6 +2243,7 @@ cass_cluster_set_token_aware_routing_shuffle_replicas(CassCluster* cluster,
  * (cass_cluster_set_yb_partition_aware_routing*), so callers can compile against the
  * stock DataStax driver too.
  */
+#define CASS_YB_ROUTING_HINT 1
 #define CASS_YB_PARTITION_AWARE_ROUTING 1
 
 /**
@@ -2294,6 +2295,47 @@ cass_cluster_set_yb_partition_aware_routing(CassCluster* cluster,
 CASS_EXPORT CassError
 cass_cluster_set_yb_partition_aware_routing_refresh_interval(CassCluster* cluster,
                                                              unsigned refresh_interval_secs);
+
+/**
+ * The current tablet leader of a YugabyteDB hash key, from the session's cached
+ * partition map (a Senzing fork extension; no server call). `key` is the
+ * concatenation, in partition-key column order, of each hash column's CQL wire
+ * value with no length framing (INT/BIGINT big-endian, TEXT/BLOB raw bytes).
+ * The caller owns `key` and `output`; nothing is retained.
+ *
+ * @public @memberof CassSession
+ *
+ * @param[in] session
+ * @param[in] ks_table "keyspace.table"
+ * @param[in] key
+ * @param[in] key_length
+ * @param[out] output The leader's address (CASS_INET_STRING_LENGTH bytes).
+ * @return CASS_OK, or CASS_ERROR_LIB_NO_HOSTS_AVAILABLE when routing is off or the
+ * map has no leader for the key (the caller then treats every key as one group).
+ *
+ * @see cass_statement_set_yb_routing_key()
+ */
+CASS_EXPORT CassError
+cass_session_yb_leader(const CassSession* session, const char* ks_table, const cass_byte_t* key,
+                       size_t key_length, char* output);
+
+/**
+ * Routes a statement whose partition key is not equality-bound (e.g. `pk IN (...)`)
+ * to the tablet leader of `key` (same encoding as cass_session_yb_leader()), when
+ * YugabyteDB partition-aware routing is on (a Senzing fork extension). A CL ONE /
+ * LOCAL_ONE statement is still not routed. The bytes are copied.
+ *
+ * @public @memberof CassStatement
+ *
+ * @param[in] statement
+ * @param[in] ks_table "keyspace.table"
+ * @param[in] key
+ * @param[in] key_length
+ * @return CASS_OK
+ */
+CASS_EXPORT CassError
+cass_statement_set_yb_routing_key(CassStatement* statement, const char* ks_table,
+                                  const cass_byte_t* key, size_t key_length);
 
 /**
  * Configures the cluster to use latency-aware request routing or not.

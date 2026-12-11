@@ -60,6 +60,16 @@ CassError cass_statement_add_key_index(CassStatement* statement, size_t index) {
   return CASS_OK;
 }
 
+CassError cass_statement_set_yb_routing_key(CassStatement* statement, const char* ks_table,
+                                            const cass_byte_t* key, size_t key_length) {
+  if (statement == NULL || ks_table == NULL || (key == NULL && key_length > 0)) {
+    return CASS_ERROR_LIB_BAD_PARAMS;
+  }
+  statement->set_yb_routing_key(String(ks_table),
+                                String(reinterpret_cast<const char*>(key), key_length));
+  return CASS_OK;
+}
+
 CassError cass_statement_set_keyspace(CassStatement* statement, const char* keyspace) {
   return cass_statement_set_keyspace_n(statement, keyspace, SAFE_STRLEN(keyspace));
 }

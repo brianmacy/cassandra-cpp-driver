@@ -496,6 +496,43 @@ TEST_F(YbPartitionAwarePolicyUnitTest, RoutesToLeaderFirst) {
   EXPECT_NE(c->address(), plan[2]);
 }
 
+// Senzing fork: a statement whose key is not bound (a `pk IN (...)`) routes by its explicit hint, the
+// hash-key bytes of one of its keys (INT big-endian ++ BLOB raw). MUTATION: ignore the hint -> child plan.
+TEST_F(YbPartitionAwarePolicyUnitTest, RoutesAnUnboundStatementByItsHint) {
+  YbPartitionAwarePolicy policy(new RoundRobinPolicy());
+  RoundRobinPolicy reference;
+  policy.init(a, hosts, NULL, "");
+  reference.init(a, hosts, NULL, "");
+
+  const String to_b_key = String("\x00\x00\x00\x07", 4) + hex("a94a8fe5ccb19ba61c4c0873d391e987982fbbd3");
+  SharedRefPtr<ExecuteRequest> hinted(new ExecuteRequest(fixture.prepared.get())); // key left unset
+  hinted->set_yb_routing_key("ks.kv", to_b_key);
+  Vector<Address> plan = plan_for(policy, hinted, token_map.get());
+  ASSERT_EQ(3u, plan.size());
+  EXPECT_EQ(b->address(), plan[0]);
+
+  SharedRefPtr<ExecuteRequest> to_c(new ExecuteRequest(fixture.prepared.get()));
+  to_c->set_yb_routing_key("ks.kv", String("\x00\x00\x00\x00", 4) + hex("00"));
+  plan = plan_for(policy, to_c, token_map.get());
+  ASSERT_EQ(3u, plan.size());
+  EXPECT_EQ(c->address(), plan[0]);
+
+  // An unprepared statement (QUERY opcode, the client's fallback when its prepared cache is full) honours the hint too.
+  SharedRefPtr<QueryRequest> query(new QueryRequest("SELECT v FROM ks.kv WHERE k IN (?, ?)", 2));
+  query->set_yb_routing_key("ks.kv", to_b_key);
+  plan = plan_for(policy, query, token_map.get());
+  ASSERT_EQ(3u, plan.size());
+  EXPECT_EQ(b->address(), plan[0]);
+
+  // CONTROL: the same unbound statement without a hint keeps the child plan (the reference round-robin
+  // is advanced past the two routed calls, which each built a child plan too).
+  child_plan(reference);
+  child_plan(reference);
+  child_plan(reference);
+  SharedRefPtr<ExecuteRequest> plain(new ExecuteRequest(fixture.prepared.get()));
+  EXPECT_EQ(child_plan(reference), plan_for(policy, plain, token_map.get()));
+}
+
 TEST_F(YbPartitionAwarePolicyUnitTest, RoutesBatchByFirstRoutableStatement) {
   YbPartitionAwarePolicy policy(new RoundRobinPolicy());
   policy.init(a, hosts, NULL, "");
