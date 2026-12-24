@@ -18,6 +18,9 @@
 
 #include "loop_test.hpp"
 
+#include <thread>
+#include <vector>
+
 using namespace datastax::internal;
 using namespace datastax::internal::core;
 
@@ -128,3 +131,24 @@ TEST_F(MicroTimerUnitTest, RepeatMilliAndNearThreshold) {
 TEST_F(MicroTimerUnitTest, RepeatMicroSec) { test_repeat(1); }
 
 TEST_F(MicroTimerUnitTest, Stop) { test_stop(); }
+
+// Timers of separate loops stop at the same time and hand each other's descriptor numbers back and forth. With
+// close() before uv_close(), ThreadSanitizer reports a race between one thread's epoll_ctl() and another's close().
+// Without ThreadSanitizer this only checks that concurrent start/stop works.
+TEST(MicroTimerConcurrencyUnitTest, StopOnManyLoops) {
+  std::vector<std::thread> threads;
+  for (int i = 0; i < 4; ++i) {
+    threads.emplace_back([] {
+      uv_loop_t loop;
+      ASSERT_EQ(0, uv_loop_init(&loop));
+      for (int n = 0; n < 500; ++n) {
+        MicroTimer timer;
+        EXPECT_EQ(0, timer.start(&loop, 1000000, MicroTimer::Callback()));
+        timer.stop();
+        uv_run(&loop, UV_RUN_DEFAULT);
+      }
+      EXPECT_EQ(0, uv_loop_close(&loop));
+    });
+  }
+  for (std::vector<std::thread>::iterator it = threads.begin(); it != threads.end(); ++it) it->join();
+}

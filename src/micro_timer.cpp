@@ -69,10 +69,6 @@ int MicroTimer::start(uv_loop_t* loop, uint64_t timeout_us, const Callback& call
 }
 
 void MicroTimer::stop() {
-  if (fd_ != -1) {
-    close(fd_);
-    fd_ = -1;
-  }
   if (handle_ != NULL) {
     if (state_ == CLOSED) { // The handle was allocated, but initialization failed.
       delete handle_;
@@ -81,6 +77,12 @@ void MicroTimer::stop() {
     }
     state_ = CLOSED;
     handle_ = NULL;
+  }
+  // Only after uv_close(): it still calls epoll_ctl() on the descriptor, and by then another thread
+  // could own that number. libuv allows the close as soon as uv_close() returns.
+  if (fd_ != -1) {
+    close(fd_);
+    fd_ = -1;
   }
 }
 
